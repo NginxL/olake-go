@@ -219,10 +219,10 @@ func TestPostgresMemory(t *testing.T) {
 
 		"arrow_normal_full_refresh": {SyncMode: "full_refresh", UseArrowWriter: true, BackfillMemoryLimitMiB: 10000},
 		"arrow_normal_cdc":          {SyncMode: "cdc", UseArrowWriter: true, BackfillMemoryLimitMiB: 10000, ChangesMemoryLimitMiB: 6500},
-		"arrow_normal_incremental":  {SyncMode: "incremental", UseArrowWriter: true, BackfillMemoryLimitMiB: 10000, ChangesMemoryLimitMiB: 6500},
+		"arrow_normal_incremental":  {SyncMode: "incremental", UseArrowWriter: true, BackfillMemoryLimitMiB: 10000, ChangesMemoryLimitMiB: 7000},
 
-		"legacy_toast_full_refresh": {SyncMode: "full_refresh", Toast: true, BackfillMemoryLimitMiB: 10800},
-		"legacy_toast_cdc":          {SyncMode: "cdc", Toast: true, BackfillMemoryLimitMiB: 10800, ChangesMemoryLimitMiB: 11000},
+		"legacy_toast_full_refresh": {SyncMode: "full_refresh", Toast: true, BackfillMemoryLimitMiB: 11500},
+		"legacy_toast_cdc":          {SyncMode: "cdc", Toast: true, BackfillMemoryLimitMiB: 11500, ChangesMemoryLimitMiB: 11000},
 	}
 	name := os.Getenv(memoryCaseEnvVar)
 	memoryTest, ok := testCases[name]

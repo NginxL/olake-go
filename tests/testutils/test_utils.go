@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	SyncTimeout = 15 * time.Minute
+	SyncTimeout = 10 * time.Minute
 
 	KeepTestDataEnvVar = "OLAKE_TEST_KEEP_DATA"
 )
