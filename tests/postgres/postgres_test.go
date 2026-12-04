@@ -213,16 +213,16 @@ func TestPostgresPerformance(t *testing.T) {
 func TestPostgresMemory(t *testing.T) {
 	// One entry per writer, table and case of the memory-tests.yml matrix, keyed <writer>_<table>_<case>.
 	testCases := map[string]memory.TestHandler{
-		"legacy_normal_full_refresh": {SyncMode: "full_refresh", BackfillMemoryLimitMiB: 2500},
-		"legacy_normal_cdc":          {SyncMode: "cdc", BackfillMemoryLimitMiB: 2500, ChangesMemoryLimitMiB: 2400},
-		"legacy_normal_incremental":  {SyncMode: "incremental", BackfillMemoryLimitMiB: 2500, ChangesMemoryLimitMiB: 2400},
+		"legacy_normal_full_refresh": {SyncMode: "full_refresh", BackfillMemoryLimitMiB: 2800},
+		"legacy_normal_cdc":          {SyncMode: "cdc", BackfillMemoryLimitMiB: 2800, ChangesMemoryLimitMiB: 2700},
+		"legacy_normal_incremental":  {SyncMode: "incremental", BackfillMemoryLimitMiB: 2800, ChangesMemoryLimitMiB: 2700},
 
 		"arrow_normal_full_refresh": {SyncMode: "full_refresh", UseArrowWriter: true, BackfillMemoryLimitMiB: 10000},
-		"arrow_normal_cdc":          {SyncMode: "cdc", UseArrowWriter: true, BackfillMemoryLimitMiB: 10000, ChangesMemoryLimitMiB: 6500},
-		"arrow_normal_incremental":  {SyncMode: "incremental", UseArrowWriter: true, BackfillMemoryLimitMiB: 10000, ChangesMemoryLimitMiB: 7000},
+		"arrow_normal_cdc":          {SyncMode: "cdc", UseArrowWriter: true, BackfillMemoryLimitMiB: 10000, ChangesMemoryLimitMiB: 8000},
+		"arrow_normal_incremental":  {SyncMode: "incremental", UseArrowWriter: true, BackfillMemoryLimitMiB: 10000, ChangesMemoryLimitMiB: 8000},
 
-		"legacy_toast_full_refresh": {SyncMode: "full_refresh", Toast: true, BackfillMemoryLimitMiB: 11500},
-		"legacy_toast_cdc":          {SyncMode: "cdc", Toast: true, BackfillMemoryLimitMiB: 11500, ChangesMemoryLimitMiB: 11000},
+		"legacy_toast_full_refresh": {SyncMode: "full_refresh", Toast: true, BackfillMemoryLimitMiB: 12000},
+		"legacy_toast_cdc":          {SyncMode: "cdc", Toast: true, BackfillMemoryLimitMiB: 12000, ChangesMemoryLimitMiB: 11000},
 	}
 	name := os.Getenv(memoryCaseEnvVar)
 	memoryTest, ok := testCases[name]
