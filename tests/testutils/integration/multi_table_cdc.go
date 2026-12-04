@@ -108,7 +108,7 @@ func (th *TestHandler) TestMultiTableCDC(t *testing.T) {
 	for _, v := range variants {
 		name := fmt.Sprintf("Iceberg (%s, %s) multi-table CDC", v.writer, v.updateType)
 		t.Run(name, func(t *testing.T) {
-			if err := th.IcebergWriter(ctx, t, "", v.useArrow, func(ctx context.Context, t *testing.T, _ string) error {
+			if err := th.IcebergWriter(ctx, t, v.useArrow, func(ctx context.Context, t *testing.T) error {
 				th.multiTableCDC(ctx, t, v.updateType)
 				return nil
 			}); err != nil {

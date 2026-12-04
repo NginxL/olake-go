@@ -150,7 +150,9 @@ func SelectedStreamEntry(doc map[string]interface{}, namespace, name string) map
 // its streams[] entry and its selected_streams entry. Only the name fields change (name,
 // destination_table, stream_name), so the clone has the schema of the original, which is what a
 // source table of the same shape discovers as. A name field keeps the letter case of the original,
-// because Oracle and DB2 spell their streams in upper case.
+// because Oracle and DB2 spell their streams in upper case. A from missing from streams[] is an
+// error. If from has no selected_streams entry, the clone is added unselected; callers that need
+// it selected must select it themselves.
 func CloneStream(doc map[string]interface{}, namespace, from, to string) error {
 	rename := func(value interface{}) interface{} {
 		current, _ := value.(string)

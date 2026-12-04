@@ -33,7 +33,7 @@ func (th *TestHandler) RunUpsertIceberg(t *testing.T, seedOp string, steps []Ups
 		t.Fatalf("failed to update the catalog: %s", err)
 	}
 
-	if err := th.IcebergWriter(ctx, t, testTable, true, func(ctx context.Context, t *testing.T, testTable string) error {
+	if err := th.IcebergWriter(ctx, t, true, func(ctx context.Context, t *testing.T) error {
 		testutils.DropIcebergTable(t, testTable, th.DestinationDB)
 		th.ExecuteQuery(ctx, t, th.TestConfig, th.Driver, "drop")
 		th.ExecuteQuery(ctx, t, th.TestConfig, th.Driver, "create")
@@ -69,7 +69,7 @@ func (th *TestHandler) RunUpsertIcebergExpectFail(t *testing.T, seedOp, wantErr 
 		t.Fatalf("failed to update the catalog: %s", err)
 	}
 
-	if err := th.IcebergWriter(ctx, t, testTable, true, func(ctx context.Context, t *testing.T, testTable string) error {
+	if err := th.IcebergWriter(ctx, t, true, func(ctx context.Context, t *testing.T) error {
 		testutils.DropIcebergTable(t, testTable, th.DestinationDB)
 		th.ExecuteQuery(ctx, t, th.TestConfig, th.Driver, "drop")
 		th.ExecuteQuery(ctx, t, th.TestConfig, th.Driver, "create")

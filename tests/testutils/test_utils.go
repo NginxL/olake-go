@@ -219,7 +219,7 @@ func (c *TestConfig) resolveImage(t *testing.T) error {
 func (c *TestConfig) addTimingLogsMiddleware() {
 	executeFunc := c.ExecuteQuery
 	c.ExecuteQuery = func(ctx context.Context, t *testing.T, cfg *TestConfig, tableKey, operation string) {
-		defer TrackPhaseTiming(t, c.Driver, fmt.Sprintf("query %q", operation))()
+		defer TrackPhaseTiming(t, c.Driver, fmt.Sprintf("query %q of %s", operation, tableKey))()
 		executeFunc(ctx, t, cfg, tableKey, operation)
 	}
 }

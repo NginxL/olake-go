@@ -17,8 +17,6 @@ import (
 func (th *TestHandler) Test2PCIntegration(t *testing.T) {
 	ctx := t.Context()
 
-	currentTestTable := th.TableName(th.Driver)
-
 	t.Run("Sync", func(t *testing.T) {
 		th.ExecuteQuery(ctx, t, th.TestConfig, th.Driver, "drop")
 		th.ExecuteQuery(ctx, t, th.TestConfig, th.Driver, "create")
@@ -44,7 +42,7 @@ func (th *TestHandler) Test2PCIntegration(t *testing.T) {
 		if !slices.Contains(constants.SkipCDCDrivers, constants.DriverType(th.TestConfig.Driver)) {
 			for _, wt := range writerTypes {
 				t.Run(fmt.Sprintf("Iceberg (%s) 2PC CDC Recovery tests", wt.name), func(t *testing.T) {
-					if err := th.IcebergWriter(ctx, t, currentTestTable, wt.useArrow, th.Iceberg2PCCDCRecovery); err != nil {
+					if err := th.IcebergWriter(ctx, t, wt.useArrow, th.Iceberg2PCCDCRecovery); err != nil {
 						t.Fatalf("Iceberg (%s) 2PC CDC Recovery tests failed: %v", wt.name, err)
 					}
 				})
@@ -54,7 +52,7 @@ func (th *TestHandler) Test2PCIntegration(t *testing.T) {
 		if th.TestConfig.Driver != string(constants.Kafka) {
 			for _, wt := range writerTypes {
 				t.Run(fmt.Sprintf("Iceberg (%s) 2PC Incremental Recovery tests", wt.name), func(t *testing.T) {
-					if err := th.IcebergWriter(ctx, t, currentTestTable, wt.useArrow, th.Iceberg2PCIncrementalRecovery); err != nil {
+					if err := th.IcebergWriter(ctx, t, wt.useArrow, th.Iceberg2PCIncrementalRecovery); err != nil {
 						t.Fatalf("Iceberg (%s) 2PC Incremental Recovery tests failed: %v", wt.name, err)
 					}
 				})
@@ -77,9 +75,9 @@ func (th *TestHandler) Test2PCIntegration(t *testing.T) {
 func (th *TestHandler) Iceberg2PCCDCRecovery(
 	ctx context.Context,
 	t *testing.T,
-	testTable string,
 ) error {
 	t.Log("Starting Iceberg 2PC CDC Recovery tests")
+	testTable := th.TableName(th.Driver)
 
 	th.resetTable(ctx, t)
 
@@ -175,9 +173,9 @@ func (th *TestHandler) Iceberg2PCCDCRecovery(
 func (th *TestHandler) Iceberg2PCIncrementalRecovery(
 	ctx context.Context,
 	t *testing.T,
-	testTable string,
 ) error {
 	t.Log("Starting Iceberg 2PC Incremental Recovery tests")
+	testTable := th.TableName(th.Driver)
 
 	th.resetTable(ctx, t)
 

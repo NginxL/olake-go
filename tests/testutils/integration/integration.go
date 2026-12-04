@@ -7,6 +7,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/datazip-inc/olake/tests/testutils"
@@ -43,7 +44,9 @@ type TestHandler struct {
 // entry, keyed by its driver's name.
 type TableSpec struct {
 	// Key is the table's part of its name (see TestConfig.TableName): lowercase letters,
-	// digits and underscores. NewHandler fills it from the key of the Tables map; do not set it.
+	// digits and underscores. tables() (and firstTable()) fill it from the key of the Tables
+	// map on every spec they return; the entry stored in Tables keeps the zero value, so
+	// read Key only from a tables()/firstTable() result. Do not set it.
 	Key                              string
 	ExpectedData                     map[string]interface{}
 	ExpectedUpdatedData              map[string]interface{}
@@ -117,8 +120,10 @@ func (th *TestHandler) ExpectedCDCUpdatedData() map[string]map[string]interface{
 	})
 }
 
-// rows picks one expected row per table, keyed by TableSpec.Key. A table without an entry expects
-// no row, which verify accepts as zero rows (a delete).
+// rows picks one expected row per table, keyed by TableSpec.Key, reading the field pick names. A
+// table that leaves that field unset holds the first table's (see inheritFrom), so leaving it unset
+// does not mean "expect no row". An entry is nil only when the first table leaves the field unset
+// too; verify accepts a nil row only for a delete ("d") and fails any other op.
 func (th *TestHandler) rows(pick func(TableSpec) map[string]interface{}) map[string]map[string]interface{} {
 	rows := map[string]map[string]interface{}{}
 	for _, spec := range th.tables() {
@@ -127,7 +132,7 @@ func (th *TestHandler) rows(pick func(TableSpec) map[string]interface{}) map[str
 	return rows
 }
 
-var tableKeyPattern = regexp.MustCompile(`^[a-z0-9_]*$`)
+var tableKeyPattern = regexp.MustCompile(`^[a-z0-9_]+$`)
 
 // NewHandler builds a driver's handler from its config and the tables it drives, keyed by table
 // key, and fails the test when the tables are unusable: none, a key spelled outside [a-z0-9_], a
@@ -242,9 +247,13 @@ func (spec *TableSpec) inheritFrom(base *TableSpec) {
 // dropIcebergTables drops the Iceberg table of every table the handler drives.
 func (th *TestHandler) dropIcebergTables(t *testing.T) {
 	t.Helper()
+	var names []string
 	for _, spec := range th.tables() {
-		testutils.DropIcebergTable(t, th.TestConfig.TableName(spec.Key), th.TestConfig.DestinationDB)
+		name := th.TestConfig.TableName(spec.Key)
+		testutils.DropIcebergTable(t, name, th.TestConfig.DestinationDB)
+		names = append(names, name)
 	}
+	t.Logf("Dropped Iceberg tables: %s", strings.Join(names, ", "))
 }
 
 // RenderCatalog renders the catalog templates, which hold the first table's stream (keyed by the
@@ -474,9 +483,8 @@ func (th *TestHandler) IcebergDestinationFile() string {
 func (th *TestHandler) IcebergWriter(
 	ctx context.Context,
 	t *testing.T,
-	testTable string,
 	useArrowWriter bool,
-	testFunc func(context.Context, *testing.T, string) error,
+	testFunc func(context.Context, *testing.T) error,
 ) error {
 	// Writer variants are separate config files, so no suite ever edits one in place; SyncArgs
 	// hands whichever is named here to --destination.
@@ -484,7 +492,7 @@ func (th *TestHandler) IcebergWriter(
 	th.icebergDestination = testutils.Ternary(useArrowWriter, icebergArrowDestinationFile, icebergDestinationFile).(string)
 	defer func() { th.icebergDestination = previous }()
 
-	return testFunc(ctx, t, testTable)
+	return testFunc(ctx, t)
 }
 
 type syncTestCase struct {

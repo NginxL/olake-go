@@ -36,6 +36,7 @@ func TestValidateTables(t *testing.T) {
 	}{
 		{"no table", nil, "at least one table"},
 		{"bad key", map[string]*TableSpec{"Events-1": {ExpectedData: rowOf("a")}}, "lowercase letters"},
+		{"empty key", map[string]*TableSpec{"postgres": {ExpectedData: rowOf("a")}, "": {ExpectedData: rowOf("b")}}, "lowercase letters"},
 		{"no expected data", map[string]*TableSpec{"postgres": {}}, "no ExpectedData"},
 		{"one table", map[string]*TableSpec{"postgres": {ExpectedData: rowOf("a")}}, ""},
 	} {
