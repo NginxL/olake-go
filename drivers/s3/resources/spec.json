@@ -120,8 +120,9 @@
                 "quote_character": {
                   "type": "string",
                   "title": "Quote Character",
-                  "description": "Quote character for CSV fields",
-                  "default": "\""
+                  "description": "Character that encloses CSV fields, such as \" or '. Inside a quoted field, write it twice",
+                  "default": "\"",
+                  "maxLength": 1
                 }
               }
             }
