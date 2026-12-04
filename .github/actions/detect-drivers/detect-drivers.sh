@@ -3,19 +3,17 @@ set -euo pipefail
 
 known=$(make -s print.drivers)
 
-if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
-  # A merge queue entry has no PR to list: diff its commit against its parent instead.
-  changed=$(git diff --name-only --no-renames "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA")
-elif [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "$GITHUB_BASE_REF" = master ]; then
+# A PR and its merge queue entry select alike, from the files changed between BASE_SHA and HEAD_SHA.
+if [ -z "$BASE_SHA" ] || [ "${BASE_REF#refs/heads/}" = master ]; then
   selected="$known"
 else
-  changed=$(gh api --paginate \
-    "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
-    --jq '.[].filename')
-fi
-
-if [ -z "${selected:-}" ]; then
+  # Only files Tests' paths filter matches count, since merge_group runs ignore that filter.
+  # A README beside driver code then selects just that driver, and a docs-only change selects none.
+  filter=$(yq 'explode(.) | .on.pull_request.paths[] | ":(glob)" + .' .github/workflows/tests.yml)
+  pathspecs=()
+  while read -r spec; do pathspecs+=("$spec"); done <<<"$filter"
   selected=""
+  changed=$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" -- "${pathspecs[@]}")
   for file in $changed; do
     case "$file" in
       drivers/*/*|tests/*/*) d=${file#*/}; d=${d%%/*} ;;

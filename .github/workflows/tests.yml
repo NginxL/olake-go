@@ -22,7 +22,7 @@ on:
       - '.dockerignore'
       - 'Makefile'
       - 'drivers/*/driver.mk'
-      - 'drivers/**.conf'
+      - 'drivers/**/*.conf'
       - 'constants/state-versions.json'
       - 'tests/**'
       - 'drivers/*/docker-compose.yml'
