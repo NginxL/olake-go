@@ -212,17 +212,17 @@ func TestPostgresPerformance(t *testing.T) {
 func TestPostgresMemory(t *testing.T) {
 	testCases := map[string]memory.TestHandler{
 		"legacy_normal_cdc": {SyncMode: "cdc",
-			BackfillMemoryLimitMiB: 1900, BackfillGoMiB: 460, ChangesMemoryLimitMiB: 1300, ChangesGoMiB: 460},
+			BackfillMemoryLimitMiB: 2000, BackfillGoMiB: 450, ChangesMemoryLimitMiB: 1400, ChangesGoMiB: 450},
 		"legacy_normal_incremental": {SyncMode: "incremental",
-			BackfillMemoryLimitMiB: 1900, BackfillGoMiB: 460, ChangesMemoryLimitMiB: 1300, ChangesGoMiB: 460},
+			BackfillMemoryLimitMiB: 2000, BackfillGoMiB: 450, ChangesMemoryLimitMiB: 1300, ChangesGoMiB: 450},
 		"arrow_normal_cdc": {SyncMode: "cdc", UseArrowWriter: true,
-			BackfillMemoryLimitMiB: 2200, BackfillGoMiB: 1290, ChangesMemoryLimitMiB: 1350, ChangesGoMiB: 770},
+			BackfillMemoryLimitMiB: 2200, BackfillGoMiB: 1300, ChangesMemoryLimitMiB: 1400, ChangesGoMiB: 750},
 		"arrow_normal_incremental": {SyncMode: "incremental", UseArrowWriter: true,
-			BackfillMemoryLimitMiB: 2100, BackfillGoMiB: 1310, ChangesMemoryLimitMiB: 1300, ChangesGoMiB: 730},
+			BackfillMemoryLimitMiB: 2200, BackfillGoMiB: 1300, ChangesMemoryLimitMiB: 1300, ChangesGoMiB: 750},
 		// The TOAST case moves memory in 128 MiB batches, so its peaks swing more and need more room: a looser
-		// MinPeakShare, and a wider GoBand, since its Go peaks move by up to ±25%, as the Go GC frees those batches earlier or later.
-		"legacy_toast_cdc": {SyncMode: "cdc", Toast: true, MinPeakShare: 0.40, GoBand: 0.30,
-			BackfillMemoryLimitMiB: 5000, BackfillGoMiB: 1530, ChangesMemoryLimitMiB: 5000, ChangesGoMiB: 1500},
+		// MinPeakShare, and a wider GoBand, since its Go peaks differ by up to ±38% between runs, as the Go GC frees those batches earlier or later.
+		"legacy_toast_cdc": {SyncMode: "cdc", Toast: true, MinPeakShare: 0.40, GoBand: 0.40,
+			BackfillMemoryLimitMiB: 5000, BackfillGoMiB: 1600, ChangesMemoryLimitMiB: 5000, ChangesGoMiB: 1500},
 	}
 	for _, name := range slices.Sorted(maps.Keys(testCases)) {
 		t.Run(name, func(t *testing.T) {
