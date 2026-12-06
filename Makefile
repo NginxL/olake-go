@@ -380,7 +380,7 @@ $(foreach d,$(DRIVERS),$(eval $(call TEST_BUILD_template,$(d))))
 test.build.all: $(addprefix test.build.,$(DRIVERS))
 
 # The whole CI surface for one driver -- Discover, Sync, 2PC and (kafka) Rebalance in one `go test`.
-# Performance and Memory are excluded: Performance needs external infra and has its own workflow, Memory seeds a 4 GiB table
+# Performance and Memory are excluded: Performance needs external infra and has its own workflow
 define DRIVER_TEST_template
 .PHONY: test.integration.$(1)
 test.integration.$(1): prepare.$(1)
@@ -493,7 +493,7 @@ help:
 	@$(foreach d,$(DRIVERS),printf "  %-44s %s\n" "test.sync.$(d)" "sync suite for $(d) (full load, CDC, incremental)";)
 	@$(foreach d,$(CDC_DRIVERS),printf "  %-44s %s\n" "test.2pc.$(d)" "2PC recovery suite for $(d)";)
 	@$(foreach d,$(DRIVERS),printf "  %-44s %s\n" "test.performance.$(d)" "benchmark suite for $(d) (remote instances, no local stack)";)
-	@printf "  %-44s %s\n" "test.memory.postgres" "the postgres memory case OLAKE_MEMORY_TEST_CASE names, under fixed memory limits"
+	@printf "  %-44s %s\n" "test.memory.postgres" "postgres memory cases as miniature syncs, one at a time, under fixed memory limits"
 	@$(foreach d,$(DRIVERS),printf "  %-44s %s\n" "test.compatibility.$(d)" "backward-compatibility suite for $(d)";)
 	@printf "  %-44s %s\n" "test.discover | test.sync | test.2pc | test.unit" "aggregate runs (all drivers at once)"
 	@printf "  %-44s %s\n" "test.compatibility" "backward-compatibility for every driver (add -j to run them at once)"

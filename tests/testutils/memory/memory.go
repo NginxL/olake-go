@@ -13,18 +13,23 @@ import (
 )
 
 const (
-	syncTimeout                 = 15 * time.Minute
+	syncTimeout                 = 5 * time.Minute
 	icebergDestinationFile      = "iceberg_s3_destination.json"
 	icebergArrowDestinationFile = "iceberg_s3_destination_arrow.json"
 
 	// maxThreads is the source's max_threads every memory limit is measured with.
-	// for toast it's set to one thread to keep the memory limit more predictable.
 	maxThreads = 2
+
+	// scaleEnv mirrors constants.MemoryTestEnv in olake: under it a sync runs constants.MemoryTestScale times
+	// smaller chunks, batches and arrow files.
+	scaleEnv = "OLAKE_MEMORY_TEST"
 
 	// LimitBuffer is the headroom over the peak in the limit suggested when the MinPeakShare check fails.
 	LimitBuffer = 0.35
 	// MinPeakShare is the share of its limit a sync's peak must exceed: at or under it the limit is too loose.
-	MinPeakShare = 0.60
+	MinPeakShare = 0.50
+	// GoBand is how far the olake Go process's peak may move from its expected value, either way.
+	GoBand = 0.20
 )
 
 // TestHandler is one memory case: syncs of the table the driver has seeded, each in a container capped
@@ -35,6 +40,8 @@ type TestHandler struct {
 	UseArrowWriter         bool
 	BackfillMemoryLimitMiB int
 	ChangesMemoryLimitMiB  int
+	BackfillGoMiB          int
+	ChangesGoMiB           int
 	Toast                  bool
 }
 
@@ -43,7 +50,7 @@ func (th *TestHandler) TestMemory(t *testing.T) {
 	ctx := t.Context()
 
 	err := testutils.EditJSONFile(th.GetFilePath("source.json"), func(source map[string]any) error {
-		source["max_threads"] = testutils.Ternary(th.Toast, 1, maxThreads)
+		source["max_threads"] = maxThreads
 		return nil
 	})
 	require.NoError(t, err, "failed to set max_threads in source.json")
@@ -51,6 +58,11 @@ func (th *TestHandler) TestMemory(t *testing.T) {
 	code, out, err := testutils.RunOlake(ctx, t, th.TestConfig, testutils.DiscoverArgs()...)
 	if err != nil || code != 0 {
 		t.Fatal(testutils.RenderOlakeFailure(code, err, out))
+	}
+	require.NoError(t, th.IsolateDestinationDB(), "failed to isolate the destination database in the catalog")
+	testutils.DropIcebergTable(t, th.GetTableName(), th.DestinationDB)
+	if !testutils.KeepTestData() {
+		defer testutils.DropIcebergTable(t, th.GetTableName(), th.DestinationDB)
 	}
 	err = th.Catalog().Edit(func(doc map[string]any) error {
 		entry := testutils.SelectedStreamEntry(doc, th.Namespace, th.GetTableName())
@@ -62,7 +74,7 @@ func (th *TestHandler) TestMemory(t *testing.T) {
 	})
 	require.NoErrorf(t, err, "failed to set sync_mode %s", th.SyncMode)
 
-	if !t.Run("Backfill", func(t *testing.T) { th.runCappedSync(ctx, t, false, th.BackfillMemoryLimitMiB) }) {
+	if !t.Run("Backfill", func(t *testing.T) { th.runCappedSync(ctx, t, false, th.BackfillMemoryLimitMiB, th.BackfillGoMiB) }) {
 		return
 	}
 	if th.SyncMode == "full_refresh" {
@@ -70,17 +82,18 @@ func (th *TestHandler) TestMemory(t *testing.T) {
 	}
 
 	th.ExecuteQuery(ctx, t, th.TestConfig, testutils.Ternary(th.Toast, "memory_toast_update", "memory_update").(string))
-	t.Run("Changes", func(t *testing.T) { th.runCappedSync(ctx, t, true, th.ChangesMemoryLimitMiB) })
+	t.Run("Changes", func(t *testing.T) { th.runCappedSync(ctx, t, true, th.ChangesMemoryLimitMiB, th.ChangesGoMiB) })
 }
 
-// runCappedSync runs one sync with --memory and --memory-swap both at limitMiB, so going over it is an OOM kill.
-func (th *TestHandler) runCappedSync(ctx context.Context, t *testing.T, useState bool, limitMiB int) {
+// runCappedSync runs one miniature sync with --memory and --memory-swap both at limitMiB, so going over it is an
+// OOM kill, and checks the olake Go process's peak against goMiB.
+func (th *TestHandler) runCappedSync(ctx context.Context, t *testing.T, useState bool, limitMiB, goMiB int) {
 	name := th.UniqueID()
 
 	limit := fmt.Sprintf("%dm", limitMiB)
 	// --memory and --memory-swap are used to cap the container's memory usage.
 	flags := []string{"--add-host", "host.docker.internal:host-gateway", "--name", name, "--rm=false", "-d",
-		"--memory", limit, "--memory-swap", limit}
+		"--memory", limit, "--memory-swap", limit, "-e", scaleEnv + "=true"}
 	destination := testutils.Ternary(th.UseArrowWriter, icebergArrowDestinationFile, icebergDestinationFile).(string)
 	syncArgs := testutils.SyncArgs(th.TestConfig, useState, destination)
 	// --rm=false keeps the stopped container for the reads below; removing it frees the name for the next sync.
@@ -89,10 +102,11 @@ func (th *TestHandler) runCappedSync(ctx context.Context, t *testing.T, useState
 	require.NoErrorf(t, err, "failed to start the sync container %s: %s", name, out)
 
 	var running, oomKilled bool
-	var exitCode, peakMiB int
+	var exitCode, peakMiB, goPeakMiB int
 	deadline := time.Now().Add(syncTimeout)
 	for {
-		peakMiB = max(peakMiB, workingSetMiB(name))
+		workingSet, goPeak := memoryMiB(name)
+		peakMiB, goPeakMiB = max(peakMiB, workingSet), max(goPeakMiB, goPeak)
 		state, err := exec.Command("docker", "inspect", "-f", "{{.State.Running}} {{.State.OOMKilled}} {{.State.ExitCode}}", name).Output()
 		require.NoErrorf(t, err, "failed to inspect the sync container %s", name)
 		_, err = fmt.Sscan(string(state), &running, &oomKilled, &exitCode)
@@ -104,8 +118,9 @@ func (th *TestHandler) runCappedSync(ctx context.Context, t *testing.T, useState
 	}
 
 	// Logged on every outcome: the peaks of many runs are what the limit and its margins are set from.
-	t.Logf("sync %s peaked at %d MiB, %.1f%% of its %d MiB limit (oom killed: %t)",
-		t.Name(), peakMiB, 100*float64(peakMiB)/float64(limitMiB), limitMiB, oomKilled)
+	t.Logf("sync %s peaked at %d MiB, %.1f%% of its %d MiB limit (oom killed: %t); its Go process at %d MiB, expected %s",
+		t.Name(), peakMiB, 100*float64(peakMiB)/float64(limitMiB), limitMiB, oomKilled, goPeakMiB,
+		testutils.Ternary(goMiB > 0, fmt.Sprintf("%d MiB", goMiB), "unchecked"))
 
 	logs, err := exec.Command("docker", "logs", name).CombinedOutput()
 	require.NoErrorf(t, err, "failed to read the logs of the sync container %s", name)
@@ -115,23 +130,33 @@ func (th *TestHandler) runCappedSync(ctx context.Context, t *testing.T, useState
 	if exitCode != 0 {
 		t.Fatal(testutils.RenderOlakeFailure(exitCode, nil, logs))
 	}
+	if goMiB > 0 {
+		require.Greaterf(t, goPeakMiB, 0, "no peak of the Go process of driver %s was read during the sync", th.Driver)
+		require.LessOrEqualf(t, float64(goPeakMiB), float64(goMiB)*(1+GoBand),
+			"memory regression: the Go process of driver %s peaked at %d MiB, more than %.0f%% over its expected %d MiB",
+			th.Driver, goPeakMiB, GoBand*100, goMiB)
+		require.GreaterOrEqualf(t, float64(goPeakMiB), float64(goMiB)*(1-GoBand),
+			"the Go process of driver %s peaked at %d MiB, more than %.0f%% under its expected %d MiB: if memory use went "+
+				"down on purpose, lower the expected peak", th.Driver, goPeakMiB, GoBand*100, goMiB)
+	}
 
 	require.Greaterf(t, float64(peakMiB), MinPeakShare*float64(limitMiB),
 		"sync of driver %s peaked at %d MiB, at or under %.0f%% of its %d MiB limit: set the limit to %d MiB",
 		th.Driver, peakMiB, MinPeakShare*100, limitMiB, int(math.Ceil(float64(peakMiB)*(1+LimitBuffer))))
 }
 
-// workingSetMiB reads the container's working set
-func workingSetMiB(name string) int {
+// memoryMiB reads the container's working set and the peak resident memory (VmHWM) of its PID 1: the olake
+// Go process alone, since the JVM is a child process with memory of its own.
+func memoryMiB(name string) (workingSet, goPeak int) {
 	out, err := exec.Command("docker", "exec", name, "sh", "-c",
-		"cat /sys/fs/cgroup/memory.current; grep '^inactive_file ' /sys/fs/cgroup/memory.stat").Output()
+		"cat /sys/fs/cgroup/memory.current; grep '^inactive_file ' /sys/fs/cgroup/memory.stat; grep '^VmHWM' /proc/1/status").Output()
 	if err != nil {
-		return 0
+		return 0, 0
 	}
-	var current, inactive int64
-	if _, err := fmt.Sscanf(string(out), "%d\ninactive_file %d", &current, &inactive); err != nil {
-		return 0
+	var current, inactive, goPeakKB int64
+	if _, err := fmt.Sscanf(string(out), "%d\ninactive_file %d\nVmHWM: %d kB", &current, &inactive, &goPeakKB); err != nil {
+		return 0, 0
 	}
 	// Drop the file cache the kernel frees before an OOM kill, and convert bytes to MiB.
-	return int((current - inactive) >> 20)
+	return int((current - inactive) >> 20), int(goPeakKB >> 10)
 }

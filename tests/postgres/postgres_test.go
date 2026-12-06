@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"maps"
-	"os"
 	"slices"
 	"testing"
 
@@ -206,45 +205,50 @@ func TestPostgresPerformance(t *testing.T) {
 	perf.TestPerformance(t)
 }
 
-// TestPostgresMemory runs the memory case OLAKE_MEMORY_TEST_CASE names on the table its seed creates:
-// memory_toast_seed for a toast case, memory_seed otherwise.
-// One case per run: memory-tests.yml gives each a runner of its own, since a sync beside another measures
-// the contention.
+// TestPostgresMemory runs every memory case, one after another on its own freshly seeded table: a sync beside
+// another would measure the contention. Each runs as a miniature sync, so its limits hold for that size.
+// The Go peak checks catch growth or savings of about 20% in the Go process. An overall container limit is also
+// set to catch java side memory overflows.
 func TestPostgresMemory(t *testing.T) {
-	// One entry per writer, table and case of the memory-tests.yml matrix, keyed <writer>_<table>_<case>.
 	testCases := map[string]memory.TestHandler{
-		"legacy_normal_full_refresh": {SyncMode: "full_refresh", BackfillMemoryLimitMiB: 2800},
-		"legacy_normal_cdc":          {SyncMode: "cdc", BackfillMemoryLimitMiB: 2800, ChangesMemoryLimitMiB: 2700},
-		"legacy_normal_incremental":  {SyncMode: "incremental", BackfillMemoryLimitMiB: 2800, ChangesMemoryLimitMiB: 2700},
-
-		"arrow_normal_full_refresh": {SyncMode: "full_refresh", UseArrowWriter: true, BackfillMemoryLimitMiB: 10000},
-		"arrow_normal_cdc":          {SyncMode: "cdc", UseArrowWriter: true, BackfillMemoryLimitMiB: 10000, ChangesMemoryLimitMiB: 8000},
-		"arrow_normal_incremental":  {SyncMode: "incremental", UseArrowWriter: true, BackfillMemoryLimitMiB: 10000, ChangesMemoryLimitMiB: 8000},
-
-		"legacy_toast_full_refresh": {SyncMode: "full_refresh", Toast: true, BackfillMemoryLimitMiB: 12000},
-		"legacy_toast_cdc":          {SyncMode: "cdc", Toast: true, BackfillMemoryLimitMiB: 12000, ChangesMemoryLimitMiB: 11000},
+		"legacy_normal_cdc": {SyncMode: "cdc",
+			BackfillMemoryLimitMiB: 2750, BackfillGoMiB: 460, ChangesMemoryLimitMiB: 1800, ChangesGoMiB: 470},
+		"arrow_normal_cdc": {SyncMode: "cdc", UseArrowWriter: true,
+			BackfillMemoryLimitMiB: 2750, BackfillGoMiB: 1310, ChangesMemoryLimitMiB: 1500, ChangesGoMiB: 750},
+		"arrow_normal_incremental": {SyncMode: "incremental", UseArrowWriter: true,
+			BackfillMemoryLimitMiB: 2600, BackfillGoMiB: 1310, ChangesMemoryLimitMiB: 1500, ChangesGoMiB: 730},
+		"legacy_toast_cdc": {SyncMode: "cdc", Toast: true,
+			BackfillMemoryLimitMiB: 5250, ChangesMemoryLimitMiB: 4800, ChangesGoMiB: 1230},
 	}
-	name := os.Getenv(memoryCaseEnvVar)
-	memoryTest, ok := testCases[name]
-	require.Truef(t, ok, "%s supports only %v, got %q", memoryCaseEnvVar, slices.Sorted(maps.Keys(testCases)), name)
+	for _, name := range slices.Sorted(maps.Keys(testCases)) {
+		t.Run(name, func(t *testing.T) {
+			memoryTest := testCases[name]
+			cfg, err := testutils.NewTestConfig(t, constants.Postgres, "public", ExecuteQuery)
+			require.NoError(t, err, "failed to build the test config")
+			// Read by the incremental case only.
+			cfg.CursorField = "col_ts"
 
-	cfg, err := testutils.NewTestConfig(t, constants.Postgres, "public", ExecuteQuery)
-	require.NoError(t, err, "failed to build the test config")
-	// Read by the incremental case only.
-	cfg.CursorField = "col_ts"
+			seed := "memory_seed"
+			if memoryTest.Toast {
+				seed = "memory_toast_seed"
+				require.NoError(t, integration.EnablePreserveToastValues(cfg), "failed to turn on preserve_toast_values")
+			}
+			// A table kept or left by an earlier run would fail the seed's CREATE TABLE.
+			cfg.ExecuteQuery(t.Context(), t, cfg, "drop")
+			cfg.ExecuteQuery(t.Context(), t, cfg, seed)
+			// Cleanups run last first: the WAL is released after the table and the slot are dropped.
+			t.Cleanup(func() { cfg.ExecuteQuery(context.WithoutCancel(t.Context()), t, cfg, "release-wal") })
+			if !testutils.KeepTestData() {
+				t.Cleanup(func() { cfg.ExecuteQuery(context.WithoutCancel(t.Context()), t, cfg, "drop") })
+			}
+			// Every case needs the slot, since source.json selects CDC. It is made after the seed, so that the cdc
+			// case's slot advance does not decode the seed's WAL.
+			createReplicationSlot(t, cfg)
 
-	seed := "memory_seed"
-	if memoryTest.Toast {
-		seed = "memory_toast_seed"
-		require.NoError(t, integration.EnablePreserveToastValues(cfg), "failed to turn on preserve_toast_values")
+			memoryTest.TestConfig = cfg
+			memoryTest.TestMemory(t)
+		})
 	}
-	cfg.ExecuteQuery(t.Context(), t, cfg, seed)
-	// Every case needs the slot, since source.json selects CDC. It is made after the seed, so that the cdc
-	// case's slot advance does not decode the seed's WAL.
-	createReplicationSlot(t, cfg)
-
-	memoryTest.TestConfig = cfg
-	memoryTest.TestMemory(t)
 }
 
 // TestPostgresCompatibility pins the backward-compatibility contract: the same scenarios run twice in

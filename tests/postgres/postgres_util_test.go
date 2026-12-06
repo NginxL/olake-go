@@ -21,17 +21,18 @@ import (
 const (
 	cdcPublicationName = "performance_publication"
 
-	// memorySeedRows is about 8.6 GiB of table: five 2 GiB backfill chunks, so that two threads are occupied fully.
-	// avg row size around 250 bytes.
-	memorySeedRows = 30_000_000
+	// memorySeedRows of about 250 bytes of values each make about 1.15 GiB of table: five chunks of the memory
+	// test's 256 MiB, so two threads stay busy.
+	memorySeedRows = 4_000_000
 	// memoryUpdateRows is how many seeded rows memory_update changes. The CDC and incremental syncs' memory
 	// grows with it, so their ChangesMemoryLimitMiB holds for this count only.
-	memoryUpdateRows = 5_000_000
-	// number of rows for toast and how much value each toast column value will take
-	memoryToastRows       = 12_000
-	memoryToastValueBytes = 143_136
-	// memoryCaseEnvVar names the one memory case a run executes; the memory-tests.yml matrix sets it per runner.
-	memoryCaseEnvVar = "OLAKE_MEMORY_TEST_CASE"
+	memoryUpdateRows = 600_000
+	// memoryToastRows values of memoryToastValueBytes, stored out of line (over Postgres' ~2 KB TOAST threshold),
+	// make about 1.37 GB of table: six chunks. The memory test's 128 MiB byte cap ends a backfill batch at 2048
+	// rows, well before the 10000-row cap, so the backfill writes 11 batches. The update of every row arrives as
+	// two CDC batches of 10000 rows without their values, each read back in rounds within the 128 MiB budget.
+	memoryToastRows       = 20_000
+	memoryToastValueBytes = 64 * 1024
 )
 
 // performanceCDCStreams is the CDC stream set the performance suite drives, shared between the
@@ -382,6 +383,18 @@ func ExecuteQuery(ctx context.Context, t *testing.T, conf *testutils.TestConfig,
 	case "create-slot":
 		_, _ = db.ExecContext(ctx, fmt.Sprintf(`SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = '%s' AND NOT active`, replicationSlot))
 		query = fmt.Sprintf(`SELECT pg_create_logical_replication_slot('%s', 'pgoutput')`, replicationSlot)
+
+	case "release-wal":
+		// The postgres compose stack's olake_slot, which no test reads, keeps all WAL: move it to the end so the seeds' WAL
+		// is freed. A logical slot frees WAL only up to a point the previous advance found, so it is advanced twice,
+		// after a CHECKPOINT that writes such a point; the last CHECKPOINT removes the freed WAL.
+		query = `CHECKPOINT;
+			SELECT pg_replication_slot_advance(slot_name, pg_current_wal_lsn()) FROM pg_replication_slots
+			WHERE slot_name = 'olake_slot' AND NOT active;
+			CHECKPOINT;
+			SELECT pg_replication_slot_advance(slot_name, pg_current_wal_lsn()) FROM pg_replication_slots
+			WHERE slot_name = 'olake_slot' AND NOT active;
+			CHECKPOINT`
 
 	case "drop-slot":
 		// Asserted like every other op: the NOT-active guard makes "nothing to drop" a no-op,

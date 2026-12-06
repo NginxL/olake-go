@@ -2,6 +2,7 @@ package constants
 
 import (
 	"fmt"
+	"os"
 	"time"
 )
 
@@ -46,9 +47,7 @@ const (
 	UpdateMethodCDC        = "CDC"
 	UpdateMethodStandalone = "Standalone"
 	// DestinationDatabasePrefix is used as prefix for destination database name
-	DestinationDatabasePrefix = "DESTINATION_DATABASE_PREFIX"
-	// EffectiveParquetSize is the effective size in bytes considering 256mb targeted parquet size, compression ratio as 8
-	EffectiveParquetSize        = int64(256) * 1024 * 1024 * int64(8)
+	DestinationDatabasePrefix   = "DESTINATION_DATABASE_PREFIX"
 	DB2StateTimestampFormat     = "2006-01-02 15:04:05.000000"
 	DefaultStateTimestampFormat = "2006-01-02T15:04:05.000000000Z"
 	// DistributionLower and DistributionUpper define the acceptable range
@@ -73,8 +72,11 @@ const (
 	// CdcTimestamp is the column name olake writes the CDC event timestamp into.
 	CdcTimestamp = "_cdc_timestamp"
 
-	// MaxDestinationBatchBytes is the maximum source bytes held in a writer thread buffer before flush.
-	MaxDestinationBatchBytes = int64(1) * 1024 * 1024 * 1024 // 1 GB
+	// MemoryTestEnv set to "true" runs a miniature sync for the memory benchmark tests: chunks, batches, arrow files
+	// and the TOAST value cache MemoryTestScale times smaller, so a table MemoryTestScale times smaller splits and
+	// flushes the same, and rolls the same arrow files.
+	MemoryTestEnv   = "OLAKE_MEMORY_TEST"
+	MemoryTestScale = 8
 
 	// Index store constants
 	IndexDBDir                = "OLAKE_INDEX_DB_DIR"
@@ -88,6 +90,21 @@ const (
 	// UnavailableValue is written for a column the source could not send
 	// (Postgres unchanged TOAST when the replica identity is not FULL).
 	UnavailableValue = "__olake_unavailable_value__"
+)
+
+// SizeScale divides the product sizes the memory tests shrink: MemoryTestScale under MemoryTestEnv, 1 otherwise.
+var SizeScale = func() int64 {
+	if os.Getenv(MemoryTestEnv) == "true" {
+		return MemoryTestScale
+	}
+	return 1
+}()
+
+var (
+	// EffectiveParquetSize is the effective size in bytes considering 256mb targeted parquet size, compression ratio as 8
+	EffectiveParquetSize = int64(256) * 1024 * 1024 * int64(8) / SizeScale
+	// MaxDestinationBatchBytes is the maximum source bytes held in a writer thread buffer before flush.
+	MaxDestinationBatchBytes = int64(1) * 1024 * 1024 * 1024 / SizeScale // 1 GB
 )
 
 // DriverType identifies a source/destination driver.

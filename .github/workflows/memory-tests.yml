@@ -1,8 +1,8 @@
-name: Memory Tests
+name: Memory Benchmark Tests
 
-# TODO: temporary workflow of its own so the memory test runs and re-runs apart from the integration
-# tests; fold it back into tests.yml as a job on the PRs the performance job runs on,
-# github.head_ref == 'staging' && github.base_ref == 'master'.
+# TODO: temporary workflow of its own so the memory tests run and re-run apart from the integration
+# tests while their limits and Go peaks are set from CI runs; then fold it back into tests.yml as a
+# job after the integration tests, on the driver image they build.
 on:
   pull_request:
     branches:
@@ -24,10 +24,10 @@ jobs:
       statuses: read
     secrets: inherit
 
-  # One runner per case, so no other sync shares its memory and CPU: a sync beside another measures the
-  # contention. Each case seeds its table and runs every sync under a hardcoded limit, against the local stack.
-  memory-tests:
-    name: Memory Test ${{ matrix.driver }} ${{ matrix.writer }} ${{ matrix.table }} ${{ matrix.case }}
+  # One runner per driver, its memory cases one at a time, since a sync beside another would measure
+  # the contention.
+  memory-benchmark-tests:
+    name: Memory Benchmark Test ${{ matrix.driver }}
     needs: preflight
     if: needs.preflight.outputs.drivers != '[]'
     runs-on: ubuntu-latest
@@ -36,14 +36,6 @@ jobs:
       fail-fast: false
       matrix:
         driver: [postgres]
-        writer: [legacy, arrow]
-        table: [normal, toast]
-        case: [full_refresh, cdc, incremental]
-        exclude:
-          - writer: arrow
-            table: toast
-          - table: toast
-            case: incremental
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -113,8 +105,7 @@ jobs:
             "olakego/source-${{ matrix.driver }}:local" \
             check --destination /testdata/iceberg/iceberg_s3_destination.json
 
-      - name: Run memory tests
+      - name: Run memory benchmark tests
         env:
           OLAKE_PRE_BUILT_IMAGE: olakego/source-${{ matrix.driver }}:local
-          OLAKE_MEMORY_TEST_CASE: ${{ matrix.writer }}_${{ matrix.table }}_${{ matrix.case }}
         run: make test.memory.${{ matrix.driver }}
