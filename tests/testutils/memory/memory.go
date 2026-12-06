@@ -24,10 +24,12 @@ const (
 	// smaller chunks, batches and arrow files.
 	scaleEnv = "OLAKE_MEMORY_TEST"
 
-	// LimitBuffer is the headroom over the peak in the limit suggested when the MinPeakShare check fails.
-	LimitBuffer = 0.35
-	// MinPeakShare is the share of its limit a sync's peak must exceed: at or under it the limit is too loose.
-	MinPeakShare = 0.50
+	// LimitBuffer is the headroom over the peak in the limit suggested when the peak share check fails: a peak
+	// at about 83% of its limit.
+	LimitBuffer = 0.20
+	// DefaultMinPeakShare is the share of its limit a sync's peak must exceed unless its case sets MinPeakShare:
+	// at or under it the limit is too loose.
+	DefaultMinPeakShare = 0.60
 	// GoBand is how far the olake Go process's peak may move from its expected value, either way.
 	GoBand = 0.20
 )
@@ -43,6 +45,8 @@ type TestHandler struct {
 	BackfillGoMiB          int
 	ChangesGoMiB           int
 	Toast                  bool
+	// MinPeakShare overrides DefaultMinPeakShare, for a case whose peak swings more than the others'.
+	MinPeakShare float64
 }
 
 // TestMemory runs all the backfill at backfill limit, and the sync with state with changes limit.
@@ -140,9 +144,10 @@ func (th *TestHandler) runCappedSync(ctx context.Context, t *testing.T, useState
 				"down on purpose, lower the expected peak", th.Driver, goPeakMiB, GoBand*100, goMiB)
 	}
 
-	require.Greaterf(t, float64(peakMiB), MinPeakShare*float64(limitMiB),
+	minPeakShare := testutils.Ternary(th.MinPeakShare > 0, th.MinPeakShare, DefaultMinPeakShare).(float64)
+	require.Greaterf(t, float64(peakMiB), minPeakShare*float64(limitMiB),
 		"sync of driver %s peaked at %d MiB, at or under %.0f%% of its %d MiB limit: set the limit to %d MiB",
-		th.Driver, peakMiB, MinPeakShare*100, limitMiB, int(math.Ceil(float64(peakMiB)*(1+LimitBuffer))))
+		th.Driver, peakMiB, minPeakShare*100, limitMiB, int(math.Ceil(float64(peakMiB)*(1+LimitBuffer))))
 }
 
 // memoryMiB reads the container's working set and the peak resident memory (VmHWM) of its PID 1: the olake
