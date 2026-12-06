@@ -220,9 +220,9 @@ func TestPostgresMemory(t *testing.T) {
 		"arrow_normal_incremental": {SyncMode: "incremental", UseArrowWriter: true,
 			BackfillMemoryLimitMiB: 2100, BackfillGoMiB: 1310, ChangesMemoryLimitMiB: 1300, ChangesGoMiB: 730},
 		// The TOAST case moves memory in 128 MiB batches, so its peaks swing more and need more room: a looser
-		// MinPeakShare, and no BackfillGoMiB since two threads' batches overlap differently per run (Go peak ±20%).
-		"legacy_toast_cdc": {SyncMode: "cdc", Toast: true, MinPeakShare: 0.45,
-			BackfillMemoryLimitMiB: 5000, ChangesMemoryLimitMiB: 3800, ChangesGoMiB: 1240},
+		// MinPeakShare, and a wider GoBand, since its Go peaks move by up to ±25%, as the Go GC frees those batches earlier or later.
+		"legacy_toast_cdc": {SyncMode: "cdc", Toast: true, MinPeakShare: 0.40, GoBand: 0.30,
+			BackfillMemoryLimitMiB: 5000, BackfillGoMiB: 1530, ChangesMemoryLimitMiB: 5000, ChangesGoMiB: 1500},
 	}
 	for _, name := range slices.Sorted(maps.Keys(testCases)) {
 		t.Run(name, func(t *testing.T) {

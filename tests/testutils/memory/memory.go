@@ -30,8 +30,9 @@ const (
 	// DefaultMinPeakShare is the share of its limit a sync's peak must exceed unless its case sets MinPeakShare:
 	// at or under it the limit is too loose.
 	DefaultMinPeakShare = 0.60
-	// GoBand is how far the olake Go process's peak may move from its expected value, either way.
-	GoBand = 0.20
+	// DefaultGoBand is how far the olake Go process's peak may move from its expected value, either way, unless its
+	// case sets GoBand.
+	DefaultGoBand = 0.20
 )
 
 // TestHandler is one memory case: syncs of the table the driver has seeded, each in a container capped
@@ -47,6 +48,8 @@ type TestHandler struct {
 	Toast                  bool
 	// MinPeakShare overrides DefaultMinPeakShare, for a case whose peak swings more than the others'.
 	MinPeakShare float64
+	// GoBand overrides DefaultGoBand, for a case whose Go peak swings more than the others'.
+	GoBand float64
 }
 
 // TestMemory runs all the backfill at backfill limit, and the sync with state with changes limit.
@@ -135,13 +138,14 @@ func (th *TestHandler) runCappedSync(ctx context.Context, t *testing.T, useState
 		t.Fatal(testutils.RenderOlakeFailure(exitCode, nil, logs))
 	}
 	if goMiB > 0 {
+		goBand := testutils.Ternary(th.GoBand > 0, th.GoBand, DefaultGoBand).(float64)
 		require.Greaterf(t, goPeakMiB, 0, "no peak of the Go process of driver %s was read during the sync", th.Driver)
-		require.LessOrEqualf(t, float64(goPeakMiB), float64(goMiB)*(1+GoBand),
+		require.LessOrEqualf(t, float64(goPeakMiB), float64(goMiB)*(1+goBand),
 			"memory regression: the Go process of driver %s peaked at %d MiB, more than %.0f%% over its expected %d MiB",
-			th.Driver, goPeakMiB, GoBand*100, goMiB)
-		require.GreaterOrEqualf(t, float64(goPeakMiB), float64(goMiB)*(1-GoBand),
+			th.Driver, goPeakMiB, goBand*100, goMiB)
+		require.GreaterOrEqualf(t, float64(goPeakMiB), float64(goMiB)*(1-goBand),
 			"the Go process of driver %s peaked at %d MiB, more than %.0f%% under its expected %d MiB: if memory use went "+
-				"down on purpose, lower the expected peak", th.Driver, goPeakMiB, GoBand*100, goMiB)
+				"down on purpose, lower the expected peak", th.Driver, goPeakMiB, goBand*100, goMiB)
 	}
 
 	minPeakShare := testutils.Ternary(th.MinPeakShare > 0, th.MinPeakShare, DefaultMinPeakShare).(float64)
