@@ -1067,8 +1067,9 @@ var MSSQLTypeMapping = map[string]string{
 // column; the first table partitions on an integer one. The filter and excluded column are the first table's, so
 // the shared expected rows still hold.
 var MSSQLSettingsTable2 = integration.TableSettings{
-	PartitionRegex:  "/{col_varchar,identity}",
-	ColumnToExclude: "excludedColumn",
+	IcebergPartitionRegex: "/{col_varchar,identity}",
+	ParquetPartitionRegex: "/{col_varchar,null_col_varchar,}",
+	ColumnToExclude:       "excludedColumn",
 	FilterConfig: `{
 			"logical_operator": "And",
 			"conditions": [

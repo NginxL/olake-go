@@ -90,7 +90,8 @@ func (th *TestHandler) runResyncScenario(t *testing.T, scenario func(ctx context
 	for _, writer := range resyncWriters {
 		t.Run(writer.name, func(t *testing.T) {
 			require.NoError(t, th.IcebergWriter(ctx, t, th.TableName(th.Driver), writer.useArrow, func(ctx context.Context, t *testing.T, _ string) error {
-				th.resetTable(ctx, t)
+				// the catalog gets the Iceberg form of the partition regex
+				th.resetTable(ctx, t, "iceberg")
 				th.useSuiteCursor(t)
 				defer th.dropIcebergTables(t)
 				scenario(ctx, t, "iceberg")
@@ -99,7 +100,8 @@ func (th *TestHandler) runResyncScenario(t *testing.T, scenario func(ctx context
 		})
 	}
 	t.Run("Parquet", func(t *testing.T) {
-		th.resetTable(ctx, t)
+		// the catalog gets the Parquet form of the partition regex: the Parquet writer does not read the Iceberg form
+		th.resetTable(ctx, t, "parquet")
 		th.useSuiteCursor(t)
 		// a table folder an earlier run left behind would add its rows to this run's
 		th.deleteParquetTables(t)
@@ -261,6 +263,10 @@ func (th *TestHandler) TestClearAndResync(t *testing.T, firstOperation, secondOp
 			got := th.readResyncTable(ctx, t, destination).rows
 			t.Logf("rows after %s: %d", name, got)
 			require.Equal(t, want, got, "rows after %s", name)
+			// a cleared destination has no table to check
+			if got > 0 {
+				th.verifyResyncPartitions(ctx, t, destination)
+			}
 		}
 
 		afterClearRefresh, afterLastCDC := seedRows+rowsPerStep, seedRows+2*rowsPerStep
@@ -283,6 +289,27 @@ func (th *TestHandler) TestClearAndResync(t *testing.T, firstOperation, secondOp
 		th.sync(ctx, t, destination, "CDC sync after the resync", true)
 		step("the last CDC sync", afterLastCDC)
 	})
+}
+
+// verifyResyncPartitions checks the partitioning of the scenario's table against the regex the first table was synced
+// with on that destination: the Iceberg table's partition spec and every row's partition (see verifyIcebergPartitions),
+// or the folder every Parquet data file lies in (see testutils.VerifyParquetPartitions). A table without a regex is not
+// partitioned and is not checked. The partition count is not checked: these scenarios set no expected count.
+func (th *TestHandler) verifyResyncPartitions(ctx context.Context, t *testing.T, destination string) {
+	t.Helper()
+	regex := th.partitionRegex(destination, th.firstTable())
+	if regex == "" {
+		return
+	}
+	table := th.TableName(th.Driver)
+	if destination == "parquet" {
+		testutils.VerifyParquetPartitions(ctx, t, th.TestConfig.DestinationDB, table, regex, 0)
+		return
+	}
+	fullTableName := fmt.Sprintf("%s.%s.%s", testutils.IcebergCatalog, th.TestConfig.DestinationDB, table)
+	spark := getSparkSession(ctx, t)
+	_, describeRows := testutils.DescribeSchema(ctx, t, spark, fullTableName)
+	verifyIcebergPartitions(ctx, t, spark, fullTableName, describeRows, regex, 0)
 }
 
 // runOnTables runs a source operation on every table the handler drives.

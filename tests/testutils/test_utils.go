@@ -86,13 +86,19 @@ type TestConfig struct {
 
 	// Driver shape: the same for every suite this driver runs, so it is declared once here
 	// rather than per test.
-	Namespace       string
-	ExecuteQuery    ExecuteQueryFn `json:"-"`
-	CursorField     string
-	PartitionRegex  string
-	FilterConfig    string
-	ColumnToExclude string
-	PrimaryKey      string
+	Namespace    string
+	ExecuteQuery ExecuteQueryFn `json:"-"`
+	CursorField  string
+	// IcebergPartitionRegex and ParquetPartitionRegex are the suite's partition regex, one per destination,
+	// because the two writers read different formats: Iceberg "/{column,transform}" and Parquet
+	// "/{column,default,granularity}" (see parquet_partition.go). The Parquet writer drops a group in the
+	// Iceberg format without an error, so a suite that partitions names both. Empty leaves that destination
+	// unpartitioned.
+	IcebergPartitionRegex string
+	ParquetPartitionRegex string
+	FilterConfig          string
+	ColumnToExclude       string
+	PrimaryKey            string
 }
 
 type TestConfigOption func(*TestConfig)
@@ -259,17 +265,23 @@ func (c *TestConfig) TableName(tableKey string) string {
 	return Combine("test_table_olake", tableKey, c.Suite)
 }
 
-// PartitionColumns are the source columns the suite's partition regex names: the first token of
-// each "{column,transform}" group.
-func (c *TestConfig) PartitionColumns() []string {
+// PartitionColumns are the source columns the suite's partition regex for a destination type names:
+// the first token of each "{column,...}" group.
+func (c *TestConfig) PartitionColumns(destinationType string) []string {
 	var columns []string
-	for _, group := range partitionGroup.FindAllStringSubmatch(c.PartitionRegex, -1) {
+	for _, group := range partitionGroup.FindAllStringSubmatch(c.PartitionRegexFor(destinationType), -1) {
 		column, _, _ := strings.Cut(group[1], ",")
 		if column = strings.TrimSpace(column); column != "" {
 			columns = append(columns, column)
 		}
 	}
 	return columns
+}
+
+// PartitionRegexFor is the suite's partition regex for a destination type: ParquetPartitionRegex for
+// "parquet", IcebergPartitionRegex for any other.
+func (c *TestConfig) PartitionRegexFor(destinationType string) string {
+	return Ternary(destinationType == "parquet", c.ParquetPartitionRegex, c.IcebergPartitionRegex).(string)
 }
 
 var partitionGroup = regexp.MustCompile(`\{([^}]*)\}`)

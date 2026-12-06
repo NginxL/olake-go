@@ -16,7 +16,8 @@ func mongodbTestConfig(t *testing.T, opts ...testutils.TestConfigOption) *testut
 	cfg, err := testutils.NewTestConfig(t, constants.MongoDB, "olake_mongodb_test", ExecuteQuery, opts...)
 	require.NoError(t, err, "failed to build the test config")
 	cfg.CursorField = "id_cursor:id_int"
-	cfg.PartitionRegex = "/{_id,identity}"
+	cfg.IcebergPartitionRegex = "/{_id,identity}"
+	cfg.ParquetPartitionRegex = "/{_id,null__id,}"
 	cfg.ColumnToExclude = "excludedColumn"
 	cfg.SkipSchemaEvolution = true
 	cfg.FilterConfig = `{

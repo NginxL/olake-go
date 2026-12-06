@@ -595,8 +595,9 @@ func MongoParquetTypeMapping() map[string]string {
 // column; the first table partitions on an integer one. The filter and excluded column are the first table's, so
 // the shared expected rows still hold.
 var MongoSettingsTable2 = integration.TableSettings{
-	PartitionRegex:  "/{name_varchar,identity}",
-	ColumnToExclude: "excludedColumn",
+	IcebergPartitionRegex: "/{name_varchar,identity}",
+	ParquetPartitionRegex: "/{name_varchar,null_name_varchar,}",
+	ColumnToExclude:       "excludedColumn",
 	FilterConfig: `{
 			"logical_operator": "And",
 			"conditions": [
